@@ -31,6 +31,8 @@ extension/plugins/DF_Like/
 
 管理画面は `themes/system/admin/app/df-like.html` へコピーせず、a-blog cms の `InjectTemplate` でプラグイン内テンプレートを差し込みます。旧バージョンで作成された `themes/system/admin/app/df-like.html` は、ファイル内に `DF_Like managed admin app template` がある場合だけ自動で同じディレクトリへ退避されます。退避後は最新のInjectTemplate管理画面が表示されます。管理マーカーがないファイルはユーザー編集の可能性があるため自動退避しません。
 
+設定画面とパンくずは、DFいいねの管理画面を開いた時だけPHP側で登録します。記事一覧など他の管理ページでは設定モジュールを実行しないため、設定操作権限のない編集者も通常の管理ページを利用できます。旧管理画面テンプレートの自動退避も、DFいいねの管理画面を開いた時に行います。
+
 エントリー一覧V2の「いいね数」列も、`admin-main` への `InjectTemplate` 差し込みで `df-like-entry-index.js` を読み込みます。`themes/system/admin/entry/index/v2.html` は変更しません。旧バージョンが同ファイルへ追加した `DF_Like managed entry index asset` ブロックは、更新/有効化時にその管理マーカー付きブロックだけを削除します。
 
 同期先ラッパーは生成物として扱い、独立リポジトリでは同期元の `template/` 配下とプラグイン本体を管理します。同期先を直接編集しても、DFいいねの更新時に管理マーカー付きラッパーはプラグイン内の同期元で上書きされます。

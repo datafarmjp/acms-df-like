@@ -11,7 +11,7 @@ use Acms\Services\Common\InjectTemplate;
 
 class ServiceProvider extends ACMS_App
 {
-    const VERSION = '0.8.1';
+    const VERSION = '0.8.2';
 
     private static $postWrappers = [
         'DFLikeToggle.php',
@@ -136,6 +136,11 @@ class ServiceProvider extends ACMS_App
             'admin-entry-field',
             PLUGIN_DIR . 'DF_Like/template/admin/entry/field.html'
         );
+
+        // Modules run before template IF blocks, so scope Admin_Config in PHP.
+        if (!defined('ADMIN') || ADMIN !== 'app_' . $this->menu) {
+            return;
+        }
 
         $themesDir = defined('THEMES_DIR') ? THEMES_DIR : 'themes/';
         $legacyTemplate = SCRIPT_DIR . ltrim($themesDir, '/') . 'system/admin/app/df-like.html';
