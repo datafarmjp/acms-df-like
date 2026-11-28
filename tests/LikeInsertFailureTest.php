@@ -84,6 +84,7 @@ namespace {
     }
 
     define('DB_PREFIX', 'fixture_');
+    require_once __DIR__ . '/support/AllowVisitor.php';
     require_once dirname(__DIR__) . '/Bootstrap.php';
     Bootstrap::registerAutoloader();
     $ready = new ReflectionProperty(LikeRepository::class, 'tablesReady');

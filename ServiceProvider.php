@@ -11,12 +11,13 @@ use Acms\Services\Common\InjectTemplate;
 
 class ServiceProvider extends ACMS_App
 {
-    const VERSION = '0.8.2';
+    const VERSION = '0.9.1';
 
     private static $postWrappers = [
         'DFLikeToggle.php',
         'DFLikeStatus.php',
         'DFLikeAdminData.php',
+        'DFLikeVisitorAdmin.php',
         'DFLikeCsvDownload.php',
         'DFLikeDeleteLogs.php',
         'DFLikeDeleteLike.php',

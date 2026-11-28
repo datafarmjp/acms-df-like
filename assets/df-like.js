@@ -121,12 +121,18 @@
       'いいねを保存できませんでした。'
     )
       .then(function(json) {
+        if (json && json.action === 'blocked') {
+          updateButtons(button, json);
+          showButtonMessage(button, json.message, 'none');
+          return;
+        }
         if (!json || json.status !== 'success') {
           throw new Error((json && json.message) || 'いいねを保存できませんでした。');
         }
         updateButtons(button, json);
         if (json.liked && json.action === 'like') {
-          showThanksMessage(button);
+          showButtonMessage(button, (button.getAttribute('data-thanks-message') || '').trim(),
+            normalizeAccent(button.getAttribute('data-thanks-accent') || 'none'));
         }
       })
       .catch(function(error) {
@@ -224,15 +230,13 @@
     });
   }
 
-  function showThanksMessage(button) {
-    var message = (button.getAttribute('data-thanks-message') || '').trim();
+  function showButtonMessage(button, message, accent) {
     if (!message) {
       return;
     }
     removeThanksMessage();
 
     var bubble = document.createElement('span');
-    var accent = normalizeAccent(button.getAttribute('data-thanks-accent') || 'none');
     bubble.className = 'df-like-thanks-message';
     if (accent !== 'none') {
       bubble.classList.add('df-like-thanks-message--has-accent');

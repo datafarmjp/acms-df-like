@@ -15,13 +15,17 @@
     }
   };
 
-  Admin.downloadCsv = function(type, start, end, keyword) {
+  Admin.downloadCsv = function(type, start, end, keyword, visitor) {
     var form = document.createElement('form');
     form.method = 'post';
     form.action = window.location.href;
     form.style.display = 'none';
     Admin.addInput(form, type === 'history' ? 'ACMS_POST_DFLikeCsvDownload' : 'ACMS_POST_DFLikeCsvDownload', '1');
     Admin.addInput(form, 'type', type);
+    if (type === 'history' && visitor) {
+      Admin.addInput(form, 'history_visitor', visitor.hash);
+      Admin.addInput(form, 'history_blog_id', visitor.blogId);
+    }
     if (start && start.value) {
       Admin.addInput(form, 'start_date', start.value);
     }

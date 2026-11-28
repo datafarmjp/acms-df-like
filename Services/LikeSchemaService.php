@@ -18,6 +18,9 @@ class LikeSchemaService
                 'log_action', 'log_user_id', 'log_visitor_hash', 'log_ip_hash',
                 'log_user_agent_hash', 'log_referer', 'log_created_at',
             ],
+            $tables['visitors'] => ['blog_id', 'visitor_hash', 'kind', 'reason', 'blocked_until', 'created_at', 'reset_log_id'],
+            $tables['events'] => ['event_id', 'blog_id', 'visitor_hash', 'kind', 'reason', 'blocked_until', 'created_at'],
+            $tables['settings'] => ['blog_id', 'window_minutes', 'article_limit', 'block_minutes'],
         ];
         $where = [];
         $params = [];
@@ -84,8 +87,39 @@ class LikeSchemaService
                 `log_created_at` DATETIME NOT NULL,
                 PRIMARY KEY (`log_id`),
                 KEY `df_like_log_target` (`log_object_type`, `log_object_id`, `log_created_at`),
+                KEY `df_like_log_visitor_window` (`log_blog_id`, `log_visitor_hash`, `log_action`, `log_created_at`),
                 KEY `df_like_log_entry` (`log_blog_id`, `log_entry_id`),
                 KEY `df_like_log_action` (`log_action`, `log_created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `{$tables['visitors']}` (
+                `blog_id` INT UNSIGNED NOT NULL,
+                `visitor_hash` CHAR(64) NOT NULL,
+                `kind` VARCHAR(12) NOT NULL DEFAULT '',
+                `reason` VARCHAR(255) NOT NULL DEFAULT '',
+                `blocked_until` DATETIME DEFAULT NULL,
+                `created_at` DATETIME DEFAULT NULL,
+                `reset_log_id` INT UNSIGNED NOT NULL DEFAULT 0,
+                PRIMARY KEY (`blog_id`, `visitor_hash`),
+                KEY `df_like_active_blocks` (`blog_id`, `kind`, `blocked_until`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `{$tables['events']}` (
+                `event_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `blog_id` INT UNSIGNED NOT NULL,
+                `visitor_hash` CHAR(64) NOT NULL,
+                `kind` VARCHAR(12) NOT NULL,
+                `reason` VARCHAR(255) NOT NULL,
+                `blocked_until` DATETIME DEFAULT NULL,
+                `created_at` DATETIME NOT NULL,
+                PRIMARY KEY (`event_id`),
+                KEY `df_like_moderation_history` (`blog_id`, `event_id`),
+                KEY `df_like_visitor_history` (`blog_id`, `visitor_hash`, `event_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            "CREATE TABLE IF NOT EXISTS `{$tables['settings']}` (
+                `blog_id` INT UNSIGNED NOT NULL,
+                `window_minutes` SMALLINT UNSIGNED NOT NULL,
+                `article_limit` SMALLINT UNSIGNED NOT NULL,
+                `block_minutes` SMALLINT UNSIGNED NOT NULL,
+                PRIMARY KEY (`blog_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
             "CREATE TABLE IF NOT EXISTS `{$tables['errors']}` (
                 `error_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -116,6 +150,13 @@ class LikeSchemaService
             self::ensureColumn($column['table'], $column['name'], $column['definition']);
         }
 
+        $visitorIndex = \DB::query([
+            'sql' => "SHOW INDEX FROM `{$tables['logs']}` WHERE Key_name = 'df_like_log_visitor_window'",
+            'params' => [],
+        ], 'all');
+        if (!$visitorIndex) {
+            self::runRepairSql("ALTER TABLE `{$tables['logs']}` ADD INDEX `df_like_log_visitor_window` (`log_blog_id`, `log_visitor_hash`, `log_action`, `log_created_at`)");
+        }
         self::runRepairSql("ALTER TABLE `{$tables['likes']}` MODIFY `like_user_id` INT UNSIGNED DEFAULT NULL");
         self::runRepairSql("ALTER TABLE `{$tables['logs']}` MODIFY `log_user_id` INT UNSIGNED DEFAULT NULL");
     }
@@ -126,6 +167,9 @@ class LikeSchemaService
         return [
             'likes' => $prefix . 'df_like',
             'logs' => $prefix . 'df_like_log',
+            'visitors' => $prefix . 'df_like_visitor_state',
+            'events' => $prefix . 'df_like_moderation_log',
+            'settings' => $prefix . 'df_like_moderation_setting',
             'errors' => $prefix . 'df_like_error_log',
         ];
     }

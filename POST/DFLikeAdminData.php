@@ -3,6 +3,7 @@
 namespace Acms\Plugins\DF_Like\POST;
 
 use ACMS_POST;
+use Acms\Plugins\DF_Like\Services\LikeAdminAccess;
 use Acms\Plugins\DF_Like\Services\LikeRepository;
 use Acms\Services\Facades\Common;
 
@@ -13,8 +14,8 @@ class DFLikeAdminData extends ACMS_POST
     public function post()
     {
         try {
-            if (!$this->canUseAdminPost()) {
-                Common::responseJson(['status' => 'failure', 'message' => 'いいね解析を確認する権限がありません。']);
+            if (!LikeAdminAccess::canManage(BID)) {
+                throw new \RuntimeException('いいね解析を確認する権限がありません。');
             }
 
             $filters = LikeRepository::filtersFromInput(
@@ -24,6 +25,8 @@ class DFLikeAdminData extends ACMS_POST
                 BID,
                 (string)$this->Post->get('keyword')
             );
+            $filters = LikeAdminAccess::historyFilters($filters, (string)$this->Post->get('history_visitor'), (string)$this->Post->get('history_blog_id'));
+            $filters['admin_visitor_controls'] = true;
 
             Common::responseJson([
                 'status' => 'success',
@@ -38,16 +41,5 @@ class DFLikeAdminData extends ACMS_POST
         } catch (\Throwable $e) {
             Common::responseJson(['status' => 'failure', 'message' => $e->getMessage()]);
         }
-    }
-
-    private function canUseAdminPost(): bool
-    {
-        if (function_exists('sessionWithAdministration') && sessionWithAdministration(BID)) {
-            return true;
-        }
-        if (function_exists('roleAvailableUser') && roleAvailableUser()) {
-            return function_exists('roleAuthorization') && roleAuthorization('config_edit', BID);
-        }
-        return false;
     }
 }

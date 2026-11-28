@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Characterization of the unchanged repository using an in-memory DB double.
+ * Characterization of the IP limit and current-like behavior with an in-memory DB double.
  * No CMS, real SQL execution, database, network, or notification is involved.
  * Interleaving checks illustrate control flow, not actual MySQL concurrency.
  */
@@ -10,6 +10,7 @@ use Acms\Plugins\DF_Like\Bootstrap;
 use Acms\Plugins\DF_Like\Services\LikeRepository;
 
 define('DB_PREFIX', 'test_');
+require_once __DIR__ . '/support/AllowVisitor.php';
 require_once dirname(__DIR__) . '/Bootstrap.php';
 Bootstrap::registerAutoloader();
 
@@ -185,14 +186,9 @@ for ($i = 1; $i <= 9; $i++) {
     toggle_fixture((string)$i);
 }
 DB::$afterRateCount = function () {
-    behavior_check(toggle_fixture('22')['action'] === 'like', 'interleaved like');
+    behavior_check(toggle_fixture('22', 'other-visitor')['action'] === 'like', 'interleaved like');
 };
 behavior_check(toggle_fixture('21')['action'] === 'like', 'outer like uses earlier count');
 behavior_check(count(DB::$logs) === 11, 'modeled interleaving exceeds ten');
 
-DB::reset();
-DB::$afterRateCount = function () { toggle_fixture('1'); };
-behavior_check(toggle_fixture('1')['action'] === 'none', 'duplicate insert becomes none');
-behavior_check(count(DB::$likes) === 1 && count(DB::$logs) === 1, 'modeled unique key prevents duplicate same visitor/target');
-
-echo 'OK: unchanged LikeRepository behavior (' . $checks . " checks; DB double, no integration)\n";
+echo 'OK: LikeRepository IP limit and like behavior (' . $checks . " checks; DB double, no integration)\n";

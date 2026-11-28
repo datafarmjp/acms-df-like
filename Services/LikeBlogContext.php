@@ -4,6 +4,16 @@ namespace Acms\Plugins\DF_Like\Services;
 
 class LikeBlogContext
 {
+    public static function entryTarget(int $entryId, string $objectId, int $blogId): array
+    {
+        $objectId = $entryId > 0 ? (string)$entryId : trim($objectId);
+        // Older buttons can identify the article through object_id alone.
+        if ($entryId <= 0 && ctype_digit($objectId) && (string)(int)$objectId === $objectId) {
+            $entryId = (int)$objectId;
+        }
+        return [max(0, $entryId), $objectId, self::entryBlogId($entryId, $blogId)];
+    }
+
     public static function entryBlogId(int $entryId, int $fallbackBlogId = 0): int
     {
         if ($entryId > 0 && class_exists('\ACMS_RAM') && method_exists('\ACMS_RAM', 'entryBlog')) {

@@ -3,6 +3,7 @@
 namespace Acms\Plugins\DF_Like\POST;
 
 use ACMS_POST;
+use Acms\Plugins\DF_Like\Services\LikeAdminAccess;
 use Acms\Plugins\DF_Like\Services\LikeRepository;
 
 class DFLikeCsvDownload extends ACMS_POST
@@ -11,7 +12,7 @@ class DFLikeCsvDownload extends ACMS_POST
 
     public function post()
     {
-        if (!$this->canUseAdminPost()) {
+        if (!LikeAdminAccess::canManage(BID)) {
             $this->sendCsv('df-like-error.csv', [['error' => 'いいね解析をダウンロードする権限がありません。']]);
         }
 
@@ -23,6 +24,13 @@ class DFLikeCsvDownload extends ACMS_POST
             BID,
             (string)$this->Post->get('keyword')
         );
+        if ($type === 'history') {
+            try {
+                $filters = LikeAdminAccess::historyFilters($filters, (string)$this->Post->get('history_visitor'), (string)$this->Post->get('history_blog_id'));
+            } catch (\RuntimeException $e) {
+                $this->sendCsv('df-like-error.csv', [['error' => $e->getMessage()]]);
+            }
+        }
         $rows = LikeRepository::csvRows($type === 'history' ? 'history' : 'ranking', $filters);
         $this->sendCsv('df-like-' . ($type === 'history' ? 'history' : 'ranking') . '-' . date('YmdHis') . '.csv', $rows);
     }
@@ -40,16 +48,5 @@ class DFLikeCsvDownload extends ACMS_POST
             }
         }
         exit;
-    }
-
-    private function canUseAdminPost(): bool
-    {
-        if (function_exists('sessionWithAdministration') && sessionWithAdministration(BID)) {
-            return true;
-        }
-        if (function_exists('roleAvailableUser') && roleAvailableUser()) {
-            return function_exists('roleAuthorization') && roleAuthorization('config_edit', BID);
-        }
-        return false;
     }
 }

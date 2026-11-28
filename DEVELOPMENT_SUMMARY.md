@@ -132,6 +132,7 @@ node --check assets/df-like-admin.js
 node --check assets/df-like-admin-settings.js
 node --check assets/df-like-admin-snippet-modals.js
 node --check assets/df-like-admin-render.js
+node --check assets/df-like-admin-visitors.js
 node --check assets/df-like-admin-api.js
 node --check assets/df-like-entry-index.js
 tools/release-check.sh 0.7.55

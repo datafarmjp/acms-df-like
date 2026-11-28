@@ -19,14 +19,16 @@ class DFLikeToggle extends ACMS_POST
     {
         try {
             $objectType = $this->choice((string)$this->Post->get('object_type'), ['entry'], 'entry');
-            $entryId = max(0, (int)$this->Post->get('entry_id'));
-            $blogId = LikeBlogContext::entryBlogId($entryId, max(0, (int)$this->Post->get('blog_id')));
-            $objectId = $entryId > 0 ? (string)$entryId : trim((string)$this->Post->get('object_id'));
+            [$entryId, $objectId, $blogId] = LikeBlogContext::entryTarget(
+                (int)$this->Post->get('entry_id'), (string)$this->Post->get('object_id'), (int)$this->Post->get('blog_id')
+            );
             if ($objectId === '') {
                 Common::responseJson(['status' => 'failure', 'message' => 'いいね対象が指定されていません。']);
+                return;
             }
             if (!LikeBlogContext::isAppEnabled($blogId)) {
                 Common::responseJson(['status' => 'failure', 'message' => 'このブログではいいね拡張アプリが有効ではありません。']);
+                return;
             }
 
             $visitorId = LikeRepository::issueVisitorId();
@@ -43,6 +45,10 @@ class DFLikeToggle extends ACMS_POST
                 'user_id' => $userId,
             ], $visitorHash, $ipHash, $uaHash);
 
+            if (($result['action'] ?? '') === 'blocked') {
+                Common::responseJson(array_merge($result, ['status' => 'failure']));
+                return;
+            }
             if (($result['action'] ?? '') === 'like') {
                 $notification = LikeNotification::sendOnLike([
                     'blog_id' => $blogId,

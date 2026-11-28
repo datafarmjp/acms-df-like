@@ -1,5 +1,18 @@
 # いいね登録の回帰テスト
 
+## 訪問者管理と期間指定の取り消し（0.9.0）
+
+DDEVプロジェクトルートで実行します。各テストは分離DBを使います。
+
+```sh
+ddev exec env DF_PLUGIN_TEST_DDEV=1 php web/extension/plugins/DF_Like/tests/visitor-moderation-integration.php
+ddev exec env DF_PLUGIN_TEST_DDEV=1 php web/extension/plugins/DF_Like/tests/visitor-admin-integration.php
+ddev exec env DF_PLUGIN_TEST_DDEV=1 php web/extension/plugins/DF_Like/tests/visitor-undo-integration.php
+ddev exec env DF_PLUGIN_TEST_DDEV=1 php web/extension/plugins/DF_Like/tests/visitor-rebuild-race.php
+```
+
+11月27日の操作間隔、6記事目の拒否、停止期限、同時押下、訪問者IDの完全一致、管理権限、後日の再いいね、プレビュー後の変更、再構築と同時に取り消した際の件数を検証します。
+
 ## DBを使わない単体テスト
 
 ```sh

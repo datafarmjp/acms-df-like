@@ -6,9 +6,9 @@
   </div>
 </header>
 
-<link rel="stylesheet" href="/extension/plugins/DF_Like/assets/df-like-admin.css?v=0.8.2">
+<link rel="stylesheet" href="/extension/plugins/DF_Like/assets/df-like-admin.css?v=0.9.1">
 
-<section class="df-like-admin js-df-like-admin" data-current-version="0.8.2">
+<section class="df-like-admin js-df-like-admin" data-current-version="0.9.1">
   <div class="df-like-admin-sticky-header">
     <div>
       <h1 class="acms-admin-admin-title"><!--T-->DFいいね解析<!--/T--></h1>
@@ -530,7 +530,74 @@
   <div class="js-df-like-ranking"></div>
 
   <h3 class="acms-admin-admin-title2"><!--T-->いいね履歴<!--/T--></h3>
+  <section class="df-like-visitors js-df-like-visitors acms-admin-form" aria-labelledby="df-like-visitor-heading">
+    <div class="df-like-visitors__heading">
+      <h4 class="df-like-admin-subtitle" id="df-like-visitor-heading" tabindex="-1" data-visitor-heading><!--T-->Bot対策・ブロック管理<!--/T--></h4>
+      <span data-visitor-blog></span>
+      <button type="button" class="acms-admin-btn-admin" data-visitor-refresh><!--T-->更新<!--/T--></button>
+      <button type="button" class="acms-admin-btn-admin" data-visitor-clear hidden><!--T-->訪問者の絞り込みを解除<!--/T--></button>
+    </div>
+    <p data-visitor-status role="status" aria-live="polite"></p>
+    <fieldset data-visitor-body disabled>
+      <details data-visitor-blocks>
+        <summary><!--T-->ブロック中の訪問者<!--/T--> <span data-visitor-block-count></span></summary>
+        <div data-visitor-block-list></div>
+      </details>
+      <details data-visitor-events>
+        <summary><!--T-->ブロック・解除の履歴<!--/T--></summary>
+        <div data-visitor-event-list></div>
+      </details>
+      <details data-visitor-policy open>
+        <summary><!--T-->このブログの自動一時停止設定<!--/T--></summary>
+        <form data-visitor-settings>
+          <div class="df-like-visitors__actions">
+            <label><!--T-->判定時間（分）<!--/T--> <input name="window_minutes" type="number" min="1" max="1440" required></label>
+            <label><!--T-->許可する異なる記事数<!--/T--> <input name="article_limit" type="number" min="1" max="1000" required></label>
+            <label><!--T-->停止時間（分）<!--/T--> <input name="block_minutes" type="number" min="1" max="10080" required></label>
+            <button type="submit" class="acms-admin-btn-admin"><!--T-->自動一時停止設定を保存<!--/T--></button>
+          </div>
+        </form>
+      </details>
+      <div data-visitor-selection hidden>
+        <div class="df-like-visitors__actions">
+          <strong data-visitor-id></strong>
+          <span data-visitor-state></span>
+          <button type="button" class="acms-admin-btn-admin" data-visitor-block><!--T-->このブログでブロック<!--/T--></button>
+          <button type="button" class="acms-admin-btn-admin" data-visitor-unblock hidden><!--T-->ブロックを解除<!--/T--></button>
+        </div>
+        <details data-visitor-undo>
+          <summary><!--T-->この訪問者のいいねを期間指定で取り消す<!--/T--></summary>
+          <form data-visitor-period class="df-like-visitors__actions">
+            <label><!--T-->開始日時<!--/T--> <input type="datetime-local" name="start_at" required></label>
+            <label><!--T-->終了日時（この分まで）<!--/T--> <input type="datetime-local" name="end_at" required></label>
+            <button type="submit" class="acms-admin-btn-admin"><!--T-->対象記事と件数を確認<!--/T--></button>
+          </form>
+          <div data-visitor-preview hidden>
+            <label><input type="checkbox" data-visitor-all> <!--T-->すべての記事を選択<!--/T--></label>
+            <div data-visitor-candidates></div>
+            <div class="df-like-visitors__actions">
+              <strong data-visitor-totals aria-live="polite"></strong>
+              <button type="button" class="acms-admin-btn-admin acms-admin-btn-admin-danger" data-visitor-apply><!--T-->選んだ記事のいいねを取り消す<!--/T--></button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </fieldset>
+  </section>
   <div class="js-df-like-history"></div>
+  <div class="df-like-visitor-popover" id="df-like-visitor-popover" role="dialog" aria-labelledby="df-like-visitor-quick-title" aria-describedby="df-like-visitor-quick-state" data-visitor-popover hidden>
+    <div class="df-like-visitor-popover__heading">
+      <strong id="df-like-visitor-quick-title" data-visitor-quick-title></strong>
+      <button type="button" class="df-like-visitor-popover__close" aria-label="<!--T-->閉じる<!--/T-->" data-visitor-quick-close>×</button>
+    </div>
+    <p class="df-like-visitor-popover__state" id="df-like-visitor-quick-state" data-visitor-quick-state></p>
+    <p class="df-like-visitor-popover__feedback" role="status" data-visitor-quick-feedback></p>
+    <div class="df-like-visitor-popover__actions">
+      <button type="button" class="acms-admin-btn-admin acms-admin-btn-admin-danger" data-visitor-quick-block hidden><!--T-->ブロック<!--/T--></button>
+      <button type="button" class="acms-admin-btn-admin" data-visitor-quick-unblock hidden><!--T-->解除<!--/T--></button>
+      <button type="button" class="acms-admin-btn-admin" data-visitor-quick-history><!--T-->この訪問者の履歴を見る<!--/T--></button>
+    </div>
+  </div>
 
   <div class="df-like-admin-errors__header">
     <h3 class="acms-admin-admin-title2"><!--T-->最近のエラー<!--/T--></h3>
@@ -560,10 +627,11 @@
   </section>
 </section>
 
-<script src="/extension/plugins/DF_Like/assets/df-like-admin-api.js?v=0.8.2"></script>
-<script src="/extension/plugins/DF_Like/assets/df-like-admin-render.js?v=0.8.2"></script>
-<script src="/extension/plugins/DF_Like/assets/df-like-admin-settings.js?v=0.8.2"></script>
-<script src="/extension/plugins/DF_Like/assets/df-like-admin-categories.js?v=0.8.2"></script>
-<script src="/extension/plugins/DF_Like/assets/df-like-admin-snippet-modals.js?v=0.8.2"></script>
-<script src="/extension/plugins/DF_Like/assets/df-like-admin.js?v=0.8.2"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin-api.js?v=0.9.1"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin-render.js?v=0.9.1"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin-visitors.js?v=0.9.1"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin-settings.js?v=0.9.1"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin-categories.js?v=0.9.1"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin-snippet-modals.js?v=0.9.1"></script>
+<script src="/extension/plugins/DF_Like/assets/df-like-admin.js?v=0.9.1"></script>
 <!-- END_IF -->

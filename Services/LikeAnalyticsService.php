@@ -84,7 +84,7 @@ class LikeAnalyticsService
                 'likes_7d' => (int)($events['likes_7d'] ?? 0),
             ],
             'ranking' => array_map([self::class, 'normalizeRow'], $ranking),
-            'history' => array_map([self::class, 'normalizeRow'], $history),
+            'history' => self::historyRows($history, !empty($filters['admin_visitor_controls'])),
             'history_total' => $historyTotal,
             'history_page' => $historyPage,
             'history_per_page' => $historyPerPage,
@@ -335,6 +335,11 @@ class LikeAnalyticsService
 
     private static function historyKeywordWhere(string $where, array $params, array $filters): array
     {
+        if (isset($filters['history_visitor'], $filters['history_blog_id'])) {
+            $where = self::appendWhere($where, 'log.log_visitor_hash = :history_visitor AND log.log_blog_id = :history_blog_id');
+            $params['history_visitor'] = $filters['history_visitor'];
+            $params['history_blog_id'] = $filters['history_blog_id'];
+        }
         $keyword = self::keyword($filters);
         if ($keyword === '') {
             return [$where, $params];
@@ -395,6 +400,37 @@ class LikeAnalyticsService
             }
         }
         return $row;
+    }
+
+    private static function historyRows(array $rows, bool $adminControls): array
+    {
+        if (!$adminControls) {
+            return array_map([self::class, 'normalizeRow'], $rows);
+        }
+
+        $permissions = [];
+        $visitors = [];
+        foreach ($rows as &$row) {
+            $hash = (string)$row['log_visitor_hash'];
+            $row = self::normalizeRow($row);
+            $blogId = (int)$row['log_blog_id'];
+            $permissions[$blogId] = $permissions[$blogId] ?? LikeAdminAccess::canManage($blogId);
+            $row['can_manage_visitor'] = $permissions[$blogId] && preg_match('/\A[a-f0-9]{64}\z/', $hash) === 1;
+            if ($row['can_manage_visitor']) {
+                $row['visitor_hash'] = $hash;
+                $visitors[$blogId][$hash] = $hash;
+            }
+        }
+        unset($row);
+
+        $blocks = LikeVisitorModeration::activeForVisitors($visitors);
+        foreach ($rows as &$row) {
+            if ($row['can_manage_visitor']) {
+                $row['visitor_block'] = $blocks[$row['log_blog_id']][$row['visitor_hash']] ?? null;
+            }
+        }
+        unset($row);
+        return $rows;
     }
 
     private static function normalizeRow(array $row): array

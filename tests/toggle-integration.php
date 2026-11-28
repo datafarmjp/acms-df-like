@@ -2,6 +2,7 @@
 require dirname(__DIR__, 2) . '/_shared/tests/support/isolated-cms.php';
 
 use Acms\Plugins\DF_Like\Services\LikeRepository;
+use Acms\Plugins\DF_Like\Services\LikeVisitorModeration;
 
 $target = ['blog_id' => 1, 'entry_id' => 1, 'object_type' => 'entry', 'object_id' => '1', 'user_id' => null];
 $visitor = hash('sha256', 'fixture-visitor');
@@ -30,6 +31,8 @@ try {
     $testPdo->exec('RENAME TABLE acms_df_like_unavailable TO acms_df_like');
 }
 testCheck((int)$testPdo->query('SELECT COUNT(*) FROM acms_df_like_log')->fetchColumn() === $logs, 'failed insert creates no history');
+// This regression exercises the independent IP/UA limit.
+LikeVisitorModeration::saveSettings(1, ['window_minutes' => 10, 'article_limit' => 20, 'block_minutes' => 60]);
 for ($i = 0; $i < 9; $i++) {
     $target['object_id'] = (string)(10 + $i);
     LikeRepository::toggle($target, $visitor, $ip, $ua);

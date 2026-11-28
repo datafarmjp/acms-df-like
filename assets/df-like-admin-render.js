@@ -7,7 +7,9 @@
     Admin.renderSummary(root.querySelector('.js-df-like-summary'), data.summary || {});
     Admin.renderDaily(root.querySelector('.js-df-like-daily'), data.daily || [], data.filters || {});
     Admin.renderRanking(root.querySelector('.js-df-like-ranking'), data.ranking || []);
-    Admin.renderHistory(root.querySelector('.js-df-like-history'), data.history || [], data);
+    var visitorControls = Admin.setupVisitorManagement && root.querySelector('.js-df-like-visitors');
+    var visitorPopover = visitorControls && root.querySelector('[data-visitor-popover]');
+    Admin.renderHistory(root.querySelector('.js-df-like-history'), data.history || [], data, visitorControls, visitorPopover);
     Admin.renderErrors(root.querySelector('.js-df-like-errors'), data.errors || []);
     Admin.updateActionVisibility(root, data || {});
   };
@@ -21,7 +23,7 @@
       } else if (data.history && data.history.length) {
         historyCount = data.history.length;
       }
-      Admin.setElementHidden(deleteLogs, historyCount <= 0);
+      Admin.setElementHidden(deleteLogs, historyCount <= 0 || root.hasAttribute('data-history-visitor'));
     }
     var deleteErrors = root.querySelector('.js-df-like-delete-errors');
     if (deleteErrors) {
@@ -237,16 +239,74 @@
       '</tbody></table>';
   };
 
-  Admin.renderHistory = function(target, rows, data) {
+  Admin.renderHistory = function(target, rows, data, visitorControls, visitorPopover) {
     if (!rows.length) {
+      var filters = data && data.filters || {};
+      if (visitorControls && target.closest('[data-history-visitor]') && (filters.start_date || filters.end_date || filters.keyword)) {
+        target.innerHTML = '<p class="acms-admin-text-muted">指定した期間・キーワードに一致する、この訪問者のいいね履歴はありません。</p>' +
+          '<button type="button" class="acms-admin-btn-admin js-df-like-reset-visitor-filters">期間とキーワードをクリアして検索</button>';
+        return;
+      }
       target.innerHTML = '<p class="acms-admin-text-muted">履歴はまだありません。</p>';
       return;
     }
     target.innerHTML = '<table class="adminTable acms-admin-table-admin"><thead><tr><th>日時</th><th>操作</th><th>タイトル</th><th>対象</th><th>ユーザーID</th><th>訪問者</th><th>参照元</th><th>削除</th></tr></thead><tbody>' +
       rows.map(function(row) {
-        return '<tr><td>' + Admin.escapeHtml(row.log_created_at || '') + '</td><td>' + Admin.actionLabel(row.log_action) + '</td><td>' + Admin.entryTitleLink(row.entry_title, row.log_entry_id, row.entry_url) + '</td><td>' + Admin.escapeHtml(row.log_object_type) + ':' + Admin.escapeHtml(row.log_object_id) + '</td><td>' + Admin.escapeHtml(row.log_user_id || '-') + '</td><td>' + Admin.escapeHtml(row.visitor || '-') + '</td><td class="df-like-admin__referer">' + Admin.escapeHtml(row.log_referer || '-') + '</td><td class="df-like-admin__actions">' + Admin.deleteLikeButton(row) + '</td></tr>';
+        var visitor = Admin.escapeHtml(row.visitor || '-');
+        if (visitorControls && row.can_manage_visitor) {
+          visitor = Admin.visitorButton(row.visitor_hash, row.log_blog_id, row.log_created_at, visitorPopover ? row : null);
+        }
+        return '<tr><td>' + Admin.escapeHtml(row.log_created_at || '') + '</td><td>' + Admin.actionLabel(row.log_action) + '</td><td>' + Admin.entryTitleLink(row.entry_title, row.log_entry_id, row.entry_url) + '</td><td>' + Admin.escapeHtml(row.log_object_type) + ':' + Admin.escapeHtml(row.log_object_id) + '</td><td>' + Admin.escapeHtml(row.log_user_id || '-') + '</td><td>' + visitor + '</td><td class="df-like-admin__referer">' + Admin.escapeHtml(row.log_referer || '-') + '</td><td class="df-like-admin__actions">' + Admin.deleteLikeButton(row) + '</td></tr>';
       }).join('') +
       '</tbody></table>' + Admin.historyPager(data || {});
+  };
+
+  function visitorStatus(block) {
+    return block && ['manual', 'auto'].indexOf(block.kind) !== -1 ? block : {};
+  }
+
+  function visitorStateLabel(block) {
+    if (block.kind === 'manual') {
+      return '手動ブロック中';
+    }
+    if (block.kind === 'auto') {
+      return '自動一時停止中' + (block.blocked_until ? '（' + block.blocked_until + 'まで）' : '');
+    }
+    return '';
+  }
+
+  function visitorActionLabel(hash, blogId, block) {
+    var state = visitorStateLabel(block);
+    return 'ブログ ' + blogId + ' の訪問者 ' + hash.slice(0, 10) + ' のブロック管理' + (state ? '。' + state : '');
+  }
+
+  Admin.setVisitorButtonBlock = function(button, block) {
+    var active = visitorStatus(block);
+    button.dataset.visitorKind = active.kind || '';
+    button.dataset.visitorUntil = active.blocked_until || '';
+    button.setAttribute('aria-label', visitorActionLabel(button.dataset.visitorQuick, button.dataset.blogId, active));
+    button.querySelector('.df-like-visitor-link__block-icon').hidden = !active.kind;
+  };
+
+  Admin.visitorButton = function(hash, blogId, date, historyRow) {
+    if (!/^[0-9a-f]{64}$/.test(hash || '') || !(Number(blogId) > 0)) {
+      return '-';
+    }
+    var label = hash.slice(0, 10);
+    if (historyRow) {
+      var block = visitorStatus(historyRow.visitor_block);
+      return '<button type="button" class="df-like-visitor-link df-like-visitor-link--quick" data-visitor-quick="' + hash +
+        '" data-blog-id="' + Number(blogId) + '" data-visitor-log-id="' + Number(historyRow.log_id) +
+        '" data-visitor-date="' + Admin.escapeAttribute(date || '') +
+        '" data-visitor-kind="' + (block.kind || '') + '" data-visitor-until="' + Admin.escapeAttribute(block.blocked_until || '') +
+        '" aria-controls="df-like-visitor-popover" aria-haspopup="dialog" aria-expanded="false" aria-label="' +
+        Admin.escapeAttribute(visitorActionLabel(hash, Number(blogId), block)) + '">' +
+        '<span class="df-like-visitor-link__block-icon" aria-hidden="true"' + (block.kind ? '' : ' hidden') + '></span>' +
+        '<span class="df-like-visitor-link__id">' + label + '</span></button>';
+    }
+    return '<button type="button" class="df-like-visitor-link" data-visitor-select="' + hash +
+      '" data-blog-id="' + Number(blogId) + '" data-visitor-date="' + Admin.escapeAttribute(date || '') +
+      '" aria-label="ブログ ' + Number(blogId) + ' の訪問者 ' + label + ' の履歴を表示">' + label + '</button>';
   };
 
   Admin.renderErrors = function(target, rows) {

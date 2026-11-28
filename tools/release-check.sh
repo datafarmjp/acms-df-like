@@ -58,6 +58,8 @@ require_file Services/LikePlacementResolver.php
 require_file POST/DFLikeCategoryOptions.php
 require_file template/post/DFLikeCategoryOptions.php
 require_file assets/df-like-admin-categories.js
+require_file POST/DFLikeVisitorAdmin.php
+require_file template/post/DFLikeVisitorAdmin.php
 
 [ -n "$PHP_BIN" ] && [ -x "$PHP_BIN" ] || fail "php command was not found."
 command -v node >/dev/null 2>&1 || fail "node command was not found."
@@ -69,6 +71,7 @@ require_grep "data-current-version=\"$VERSION\"" template/admin/app/df-like.html
 require_grep "df-like-admin.css?v=$VERSION" template/admin/app/df-like.html
 require_grep "df-like-admin.js?v=$VERSION" template/admin/app/df-like.html
 require_grep "df-like-admin-categories.js?v=$VERSION" template/admin/app/df-like.html
+require_grep "df-like-admin-visitors.js?v=$VERSION" template/admin/app/df-like.html
 require_grep "df-like-admin-snippet-modals.js?v=$VERSION" template/admin/app/df-like.html
 require_grep "df-like-entry-index.js?v=$VERSION" template/admin/entry/index-asset.html
 require_grep "df-like.js?v=$VERSION" Services/LikeButtonRenderer.php

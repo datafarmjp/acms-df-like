@@ -36,8 +36,16 @@
     var importResult = root.querySelector('.js-df-like-import-result');
     var historyPage = 1;
     var historyPerPage = 50;
+    var dataRequest = 0;
 
     var Admin = window.DFLikeAdmin || {};
+    var visitors = {selection: function() { return null; }};
+    if (Admin.setupVisitorManagement && root.querySelector('.js-df-like-visitors')) {
+      visitors = Admin.setupVisitorManagement(root, function(resetPage) {
+        if (resetPage !== false) { historyPage = 1; }
+        load();
+      });
+    }
     Admin.setupColorInputs(root);
     Admin.setupPlacementSelects(root);
     Admin.setupCategoryPlacements(root);
@@ -71,7 +79,7 @@
     });
     root.querySelectorAll('.js-df-like-csv').forEach(function(button) {
       button.addEventListener('click', function() {
-        Admin.downloadCsv(button.getAttribute('data-type') || 'ranking', start, end, keyword);
+        Admin.downloadCsv(button.getAttribute('data-type') || 'ranking', start, end, keyword, visitors.selection());
       });
     });
     filter.addEventListener('submit', function(event) {
@@ -107,6 +115,14 @@
       });
     }
     root.addEventListener('click', function(event) {
+      if (event.target.closest('.js-df-like-reset-visitor-filters')) {
+        applyPreset('all', start, end);
+        setActivePreset('all');
+        if (keyword) { keyword.value = ''; }
+        historyPage = 1;
+        load();
+        return;
+      }
       var button = event.target.closest('.js-df-like-delete-like');
       if (button && root.contains(button)) {
         deleteHistoryLike(button);
@@ -131,6 +147,7 @@
     load();
 
     function load(silent) {
+      var request = ++dataRequest;
       if (!silent) {
         setStatus('', '');
       }
@@ -142,6 +159,11 @@
           formData.append('limit', '50');
           formData.append('history_page', String(historyPage));
           formData.append('history_per_page', String(historyPerPage));
+          var selection = visitors.selection();
+          if (selection) {
+            formData.append('history_visitor', selection.hash);
+            formData.append('history_blog_id', selection.blogId);
+          }
           Admin.appendFilters(formData, start, end, keyword);
           Admin.appendCsrfToken(formData);
           return formData;
@@ -149,17 +171,23 @@
         'いいね解析を取得できませんでした。'
       )
         .then(function(json) {
+          if (request !== dataRequest) {
+            return;
+          }
           if (!json || json.status !== 'success') {
             throw new Error((json && json.message) || 'いいね解析を取得できませんでした。');
           }
           Admin.updateHookWarning(hookWarning, json.hook_enabled);
           Admin.render(root, json.data || {});
+          if (visitors.afterHistoryRender) { visitors.afterHistoryRender(); }
           if (!silent) {
             setStatus('', '');
           }
         })
         .catch(function(error) {
-          setStatus(error && error.message ? error.message : 'いいね解析を取得できませんでした。', 'danger');
+          if (request === dataRequest) {
+            setStatus(error && error.message ? error.message : 'いいね解析を取得できませんでした。', 'danger');
+          }
         });
     }
 
