@@ -105,7 +105,9 @@ class DB
 
 // Skip schema setup entirely: tests must never attempt a real database access.
 $ready = new ReflectionProperty(LikeRepository::class, 'tablesReady');
-$ready->setAccessible(true);
+if (PHP_VERSION_ID < 80100) {
+    $ready->setAccessible(true);
+}
 $ready->setValue(null, true);
 $checks = 0;
 function behavior_check(bool $condition, string $message): void

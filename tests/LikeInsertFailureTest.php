@@ -88,7 +88,9 @@ namespace {
     require_once dirname(__DIR__) . '/Bootstrap.php';
     Bootstrap::registerAutoloader();
     $ready = new ReflectionProperty(LikeRepository::class, 'tablesReady');
-    $ready->setAccessible(true);
+    if (PHP_VERSION_ID < 80100) {
+        $ready->setAccessible(true);
+    }
     $ready->setValue(null, true);
     $_COOKIE['df_like_visitor'] = str_repeat('a', 32);
     $_SERVER = ['REMOTE_ADDR' => '198.51.100.8', 'HTTP_USER_AGENT' => 'fixture', 'HTTP_REFERER' => 'https://example.test/fixture'];

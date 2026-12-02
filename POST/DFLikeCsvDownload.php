@@ -42,9 +42,9 @@ class DFLikeCsvDownload extends ACMS_POST
         echo "\xEF\xBB\xBF";
         $fp = fopen('php://output', 'w');
         if ($fp && isset($rows[0])) {
-            fputcsv($fp, array_keys($rows[0]));
+            fputcsv($fp, array_keys($rows[0]), ',', '"', '\\');
             foreach ($rows as $row) {
-                fputcsv($fp, $row);
+                fputcsv($fp, $row, ',', '"', '\\');
             }
         }
         exit;

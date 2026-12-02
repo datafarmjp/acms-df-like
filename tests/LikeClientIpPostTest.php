@@ -21,7 +21,9 @@ require_once dirname(__DIR__) . '/template/post/DFLikeToggle.php';
 
 $post = new Acms\Custom\POST\DFLikeToggle();
 $method = new ReflectionMethod(Acms\Plugins\DF_Like\POST\DFLikeToggle::class, 'clientIp');
-$method->setAccessible(true);
+if (PHP_VERSION_ID < 80100) {
+    $method->setAccessible(true);
+}
 $cases = [
     ['10.0.0.10', '198.51.100.8', $mode === 'trusted' ? '198.51.100.8' : '10.0.0.10'],
     ['198.51.100.8', '203.0.113.99', '198.51.100.8'],

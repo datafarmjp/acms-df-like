@@ -39,7 +39,7 @@ class DFLikeImportCsv extends ACMS_POST
         if (!$handle) {
             throw new \RuntimeException('CSVファイルを開けませんでした。');
         }
-        $headers = fgetcsv($handle);
+        $headers = fgetcsv($handle, 0, ',', '"', '\\');
         if (!is_array($headers)) {
             fclose($handle);
             throw new \RuntimeException('CSVヘッダーを読み込めませんでした。');
@@ -56,7 +56,7 @@ class DFLikeImportCsv extends ACMS_POST
 
         $rows = [];
         $line = 1;
-        while (($values = fgetcsv($handle)) !== false) {
+        while (($values = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
             $line++;
             if ($values === [null] || $values === []) {
                 continue;

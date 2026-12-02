@@ -11,7 +11,7 @@ use Acms\Services\Common\InjectTemplate;
 
 class ServiceProvider extends ACMS_App
 {
-    const VERSION = '0.9.1';
+    const VERSION = '0.9.2';
 
     private static $postWrappers = [
         'DFLikeToggle.php',
