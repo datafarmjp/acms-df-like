@@ -235,7 +235,7 @@
         setStatus('削除するいいね履歴が指定されていません。', 'danger');
         return;
       }
-      if (!window.confirm('この履歴のいいねを削除します。現在のいいね数も減ります。')) {
+      if (!window.confirm('この履歴を削除します。現在有効ないいねに対応する場合は、いいね数も減ります。')) {
         return;
       }
       button.disabled = true;
@@ -256,7 +256,7 @@
           if (!json || json.status !== 'success') {
             throw new Error((json && json.message) || 'いいねを削除できませんでした。');
           }
-          setStatus('いいねを削除しました。', 'success');
+          setStatus(Number(json.deleted_like) > 0 ? 'いいねと履歴を削除しました。' : '履歴を削除しました。現在のいいね数は変わりません。', 'success');
           load(true);
         })
         .catch(function(error) {

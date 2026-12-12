@@ -49,6 +49,21 @@ namespace {
             if (str_contains($sql, 'SELECT entry_blog_id')) {
                 return isset(self::$entries[$p['entry_id']]) ? ['entry_blog_id' => self::$entries[$p['entry_id']]] : false;
             }
+            if (str_contains($sql, 'SELECT log_action AS action')) {
+                if (self::$failure === 'latest_false') return false;
+                $latest = null;
+                foreach (self::$logs as $row) {
+                    if (array_diff_assoc($p, $row)) continue;
+                    if (!$latest || $latest['created_at'] <= $row['created_at']) $latest = $row;
+                }
+                return $latest ?? ['action'=>null];
+            }
+            if (str_contains($sql, 'MAX(like_created_at)')) {
+                foreach (self::$likes as $row) {
+                    if (!array_diff_assoc($p, $row)) return ['created_at'=>$row['created_at']];
+                }
+                return ['created_at'=>null];
+            }
             if (str_contains($sql, 'SELECT COUNT(*)')) {
                 if (self::$failure === 'read_false') { return false; }
                 $isLog = str_contains($sql, '`df_like_log`');
@@ -143,7 +158,7 @@ namespace {
     $before = state();
     Import::importRows([2 => $unlike], false);
     check(state() === $before, 'timestamp-less unlike retry does not duplicate history');
-    foreach (['like_false', 'like_exception', 'log_false', 'log_exception', 'read_false', 'commit_exception'] as $failure) {
+    foreach (['like_false', 'like_exception', 'log_false', 'log_exception', 'read_false', 'latest_false', 'commit_exception'] as $failure) {
         DB::$failure = $failure;
         failedWithoutChanges(['entry_id' => '11', 'visitor_key' => $failure], 'like rollback and success counts for ' . $failure);
     }
@@ -164,5 +179,25 @@ namespace {
     DB::$adminBlogs = [1];
     $result = Import::importRows([2 => ['entry_id' => '999'], 3 => ['entry_id' => '11', 'visitor_key' => 'after-failure']], false);
     check($result['failed'] === 1 && $result['imported_logs'] === 1 && $result['imported_likes'] === 1 && DB::$snapshot === null, 'mixed CSV commits only the valid row and leaves no open transaction');
+    $early = $base + ['created_at'=>'2026-11-01 12:00:00'];
+    $late = $unlike + ['created_at'=>'2026-11-02 12:00:00'];
+    foreach ([[$early,$late,$early], [$late,$early], [$early,$late,$late], [$base,$unlike,$base]] as $rows) {
+        DB::$likes = DB::$logs = [];
+        $plan = Import::importRows($rows, true);
+        $actual = Import::importRows($rows, false);
+        $plan['dry_run'] = false;
+        check($plan === $actual && !$actual['failed'] && count(DB::$logs) === 2 && !DB::$likes, 'dry run agrees for ordered, reversed and repeated events');
+        $before = state();
+        $result = Import::importRows([$rows[0]], false);
+        check($result['skipped'] === 1 && state() === $before, 'replaying an old event cannot override a later one');
+    }
+    DB::$likes = DB::$logs = [];
+    Import::importRows([$early, $early + ['action'=>'unlike'], $early], false);
+    check(!DB::$likes && count(DB::$logs) === 2, 'ties use highest log ID, ignoring duplicate rows');
+    DB::$likes = DB::$logs = [];
+    Import::importRows([$base + ['created_at'=>'2026-11-03 00:00:00']],false);
+    DB::$logs = [];
+    $result = Import::importRows([$late],false);
+    check($result['removed_likes'] === 0 && count(DB::$likes) === 1, 'old CSV cannot remove a newer like after historical logs are pruned');
     echo "PASS {$checks} CSV import regression checks\n";
 }

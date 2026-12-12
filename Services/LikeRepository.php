@@ -187,188 +187,12 @@ class LikeRepository
 
     public static function deleteLikeByLogId(int $logId, ?array $filters = null): array
     {
-        self::ensureTables();
-        if ($logId <= 0) {
-            throw new \RuntimeException('削除するいいね履歴が指定されていません。');
-        }
-        [$blogWhere, $blogParams] = self::blogFilterWhere($filters ?: [], 'log', 'log_blog_id');
-
-        $log = \DB::query([
-            'sql' => 'SELECT log_id, log_object_type, log_object_id, log_action, log_visitor_hash
-                FROM `' . self::table('df_like_log') . '` AS log
-                WHERE log_id = :log_id' . ($blogWhere ? ' AND ' . $blogWhere : '') . '
-                LIMIT 1',
-            'params' => array_merge(['log_id' => $logId], $blogParams),
-        ], 'row') ?: [];
-        if (!$log) {
-            throw new \RuntimeException('削除するいいね履歴が見つかりません。');
-        }
-        if ((string)$log['log_action'] !== 'like') {
-            throw new \RuntimeException('解除履歴からはいいねを削除できません。');
-        }
-
-        $params = [
-            'object_type' => (string)$log['log_object_type'],
-            'object_id' => (string)$log['log_object_id'],
-            'visitor_hash' => (string)$log['log_visitor_hash'],
-        ];
-        $deletedLike = (int)\DB::query([
-            'sql' => 'SELECT COUNT(*) FROM `' . self::table('df_like') . '`
-                WHERE like_object_type = :object_type
-                AND like_object_id = :object_id
-                AND like_visitor_hash = :visitor_hash',
-            'params' => $params,
-        ], 'one');
-        \DB::query([
-            'sql' => 'DELETE FROM `' . self::table('df_like') . '`
-                WHERE like_object_type = :object_type
-                AND like_object_id = :object_id
-                AND like_visitor_hash = :visitor_hash',
-            'params' => $params,
-        ], 'exec');
-
-        \DB::query([
-            'sql' => 'DELETE FROM `' . self::table('df_like_log') . '` WHERE log_id = :log_id',
-            'params' => ['log_id' => $logId],
-        ], 'exec');
-
-        return [
-            'deleted_like' => $deletedLike,
-            'deleted_log' => 1,
-            'count' => self::count($params['object_type'], $params['object_id']),
-        ];
+        return LikeHistoryService::deleteLikeByLogId($logId, $filters);
     }
 
     public static function rebuildCurrentLikesFromLogs(array $filters): array
     {
-        self::ensureTables();
-        LikeSchemaService::ensure();
-        [$blogWhere, $blogParams] = self::blogFilterWhere($filters, 'log', 'log_blog_id');
-        $where = $blogWhere ? 'WHERE ' . $blogWhere : '';
-        $rows = \DB::query([
-            'sql' => 'SELECT log_id, log_blog_id, log_entry_id, log_object_type, log_object_id, log_visitor_hash
-                FROM `' . self::table('df_like_log') . '` AS log
-                ' . $where . '
-                ORDER BY log_object_type ASC, log_object_id ASC, log_visitor_hash ASC,
-                    log_created_at DESC, log_id DESC',
-            'params' => $blogParams,
-        ], 'all') ?: [];
-
-        $seen = [];
-        $summary = [
-            'processed' => 0,
-            'created' => 0,
-            'deleted' => 0,
-            'skipped' => 0,
-            'failed' => 0,
-            'errors' => [],
-        ];
-
-        foreach ($rows as $row) {
-            $key = (string)$row['log_object_type'] . "\0" . (string)$row['log_object_id'] . "\0" . (string)$row['log_visitor_hash'];
-            if (isset($seen[$key])) {
-                continue;
-            }
-            $seen[$key] = true;
-            $summary['processed']++;
-
-            try {
-                $rebuild = static function () use ($row, $filters) {
-                    return self::rebuildTarget($row, $filters);
-                };
-                $blogId = (int)$row['log_blog_id'];
-                $visitor = (string)$row['log_visitor_hash'];
-                if ($blogId > 0 && preg_match('/^[a-f0-9]{64}$/D', $visitor)) {
-                    $result = LikeVisitorModeration::withVisitorLock($blogId, $visitor, $rebuild);
-                } else {
-                    // Legacy rows may have no blog or a noncanonical visitor hash.
-                    $db = \DB::singleton(dsn());
-                    $db->beginTransaction();
-                    try {
-                        $result = $rebuild();
-                        $db->commit();
-                    } catch (\Throwable $e) {
-                        $db->rollBack();
-                        throw $e;
-                    }
-                }
-                $summary[$result]++;
-            } catch (\Throwable $e) {
-                $summary['failed']++;
-                LikeErrorLogger::log('rebuild', $e->getMessage(), [
-                    'blog_id' => (int)($row['log_blog_id'] ?? 0),
-                    'entry_id' => (int)($row['log_entry_id'] ?? 0),
-                    'object_type' => (string)($row['log_object_type'] ?? ''),
-                    'object_id' => (string)($row['log_object_id'] ?? ''),
-                ]);
-                if (count($summary['errors']) < 100) {
-                    $summary['errors'][] = [
-                        'entry_id' => (int)($row['log_entry_id'] ?? 0),
-                        'message' => $e->getMessage(),
-                    ];
-                }
-            }
-        }
-
-        return $summary;
-    }
-
-    private static function rebuildTarget(array $candidate, array $filters): string
-    {
-        $identity = [
-            'object_type' => (string)$candidate['log_object_type'],
-            'object_id' => (string)$candidate['log_object_id'],
-            'visitor_hash' => (string)$candidate['log_visitor_hash'],
-        ];
-        // CSV import serializes writes on the real entry. Hold that lock before
-        // looking up the latest event, alongside the visitor lock for public likes and undo.
-        if ((int)$candidate['log_entry_id'] > 0) {
-            $entry = \DB::query([
-                'sql' => 'SELECT entry_id FROM `' . self::table('entry') . '` WHERE entry_id = :id FOR UPDATE',
-                'params' => ['id' => (int)$candidate['log_entry_id']],
-            ], 'all');
-            if (!is_array($entry)) {
-                throw new \RuntimeException('再構築する記事を確認できませんでした。');
-            }
-        }
-        [$scope, $scopeParams] = self::blogFilterWhere($filters, 'log', 'log_blog_id');
-        $rows = \DB::query([
-            'sql' => 'SELECT log_id, log_action, log_blog_id, log_entry_id, log_user_id, log_ip_hash, log_user_agent_hash, log_created_at
-                FROM `' . self::table('df_like_log') . '` AS log
-                WHERE log_object_type = :object_type AND log_object_id = :object_id AND log_visitor_hash = :visitor_hash'
-                . ($scope ? ' AND ' . $scope : '') . ' ORDER BY log_created_at DESC, log_id DESC LIMIT 1 FOR UPDATE',
-            'params' => $identity + $scopeParams,
-        ], 'all');
-        if (!is_array($rows)) {
-            throw new \RuntimeException('再構築するいいね履歴を確認できませんでした。');
-        }
-        if (!$rows || (int)$rows[0]['log_id'] !== (int)$candidate['log_id']) {
-            // An intervening undo, toggle or import has already handled this target.
-            return 'skipped';
-        }
-        $row = $rows[0];
-        if ($row['log_action'] === 'like') {
-            $created = self::insertCurrentLike($identity + [
-                'blog_id' => (int)$row['log_blog_id'], 'entry_id' => (int)$row['log_entry_id'],
-                'user_id' => (int)$row['log_user_id'], 'ip_hash' => (string)$row['log_ip_hash'],
-                'user_agent_hash' => (string)$row['log_user_agent_hash'], 'created_at' => (string)$row['log_created_at'],
-            ]);
-            return $created ? 'created' : 'skipped';
-        }
-        if ($row['log_action'] !== 'unlike') {
-            return 'skipped';
-        }
-        [$scope, $scopeParams] = self::blogFilterWhere($filters, 'liked', 'like_blog_id');
-        $result = \DB::query([
-            'sql' => 'DELETE liked FROM `' . self::table('df_like') . '` AS liked
-                WHERE like_object_type = :object_type AND like_object_id = :object_id AND like_visitor_hash = :visitor_hash'
-                . ($scope ? ' AND ' . $scope : ''),
-            'params' => $identity + $scopeParams,
-        ], 'exec');
-        if ($result === false) {
-            throw new \RuntimeException('再構築で現在のいいねを削除できませんでした。');
-        }
-        return self::rowCount() > 0 ? 'deleted' : 'skipped';
+        return LikeHistoryService::rebuildCurrentLikesFromLogs($filters);
     }
 
     public static function importRows(array $rows, bool $dryRun): array
@@ -506,7 +330,8 @@ class LikeRepository
         return is_scalar($value) ? trim((string)$value) : '';
     }
 
-    private static function rowCount(): int
+    /** @internal Used after a write on the current connection. */
+    public static function rowCount(): int
     {
         try {
             return (int)\DB::affected_rows();
@@ -610,22 +435,6 @@ class LikeRepository
         } catch (\Throwable $e) {
             return $prefix;
         }
-    }
-
-    private static function blogFilterWhere(array $filters, string $alias, string $column): array
-    {
-        $blogIds = array_values(array_filter(array_map('intval', $filters['blog_ids'] ?? [])));
-        if (!$blogIds) {
-            return ['', []];
-        }
-        $placeholders = [];
-        $params = [];
-        foreach ($blogIds as $index => $id) {
-            $key = 'blog_scope_' . $column . '_' . $index;
-            $placeholders[] = ':' . $key;
-            $params[$key] = $id;
-        }
-        return [$alias . '.' . $column . ' IN (' . implode(',', $placeholders) . ')', $params];
     }
 
     private static function blogIdsForScope(string $scope, int $blogId): array

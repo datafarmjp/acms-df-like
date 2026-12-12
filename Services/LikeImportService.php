@@ -20,6 +20,7 @@ class LikeImportService
         ];
         $importedAt = date('Y-m-d H:i:s');
 
+        $preview = $owners = [];
         foreach ($rows as $line => $row) {
             $summary['processed']++;
             $db = null;
@@ -35,22 +36,30 @@ class LikeImportService
                 // serialize, and its blog cannot change between authorization and write.
                 $data = self::normalizeImportRow($row, $line, $importedAt, !$dryRun);
                 self::assertTargetOwnership($data);
-                $logExists = self::importLogExists($data);
-                $active = self::activeLikeExists($data);
-
-                // CSV import repairs the current like state, but never sends notification mail.
-                // Mail notification is intentionally limited to front-end like actions.
-                if ($data['action'] === 'like' && !$active) {
+                $target = $data['object_type'] . "\0" . $data['object_id'];
+                $owner = [$data['blog_id'], $data['entry_id']];
+                $key = $target . "\0" . $data['visitor_hash'];
+                if (isset($owners[$target]) && $owners[$target] !== $owner) {
+                    throw new \RuntimeException('object_type / object_id が別の記事・ブログの履歴と重複しています。');
+                }
+                $event = $data['action'] . ':' . ($data['created_at_supplied'] ? $data['created_at'] : '');
+                $logExists = isset($preview[$key]['seen'][$event]) || self::importLogExists($data);
+                $activeAt = $preview[$key]['active_at'] ?? self::activeLikeDate($data);
+                $active = $activeAt !== '';
+                $latest = self::resolveLatestEvent(
+                    $preview[$key]['latest'] ?? self::latestEvent($data), $activeAt, $data, $logExists
+                );
+                if ($latest['action'] === 'like' && !$active) {
                     $created = false;
                     if (!$dryRun) {
-                        $created = self::insertImportLike($data);
+                        $created = self::insertImportLike($latest);
                     }
                     if ($dryRun || $created) {
                         $counts['imported_likes']++;
                     } else {
                         $counts['skipped']++;
                     }
-                } elseif ($data['action'] === 'unlike' && $active) {
+                } elseif ($latest['action'] === 'unlike' && $active) {
                     if (!$dryRun) {
                         self::deleteImportLike($data);
                     }
@@ -64,6 +73,15 @@ class LikeImportService
                         self::insertImportLog($data);
                     }
                     $counts['imported_logs']++;
+                }
+                if ($dryRun) {
+                    $owners[$target] = $owner;
+                    $preview[$key]['active_at'] = $latest['action'] === 'like' ? ($activeAt ?: $latest['created_at']) : '';
+                    $preview[$key]['latest'] = $latest;
+                    if (!$logExists) {
+                        $preview[$key]['seen'][$data['action'] . ':'] = true;
+                        $preview[$key]['seen'][$data['action'] . ':' . $data['created_at']] = true;
+                    }
                 }
                 if ($transactionStarted) {
                     $db->commit();
@@ -273,10 +291,48 @@ class LikeImportService
         ]) > 0;
     }
 
-    private static function activeLikeExists(array $data): bool
+    /** Preview and committed imports must resolve timestamps and duplicate rows identically. */
+    private static function resolveLatestEvent(?array $latest, string $activeAt, array $data, bool $logExists): array
     {
-        return self::countRows([
-            'sql' => 'SELECT COUNT(*) FROM `' . LikeRepository::table('df_like') . '`
+        // Period cleanup can leave a current like with no matching log.
+        if ($activeAt !== '' && (!$latest || $activeAt > $latest['created_at'])) {
+            $latest = ['action' => 'like', 'created_at' => $activeAt];
+        }
+        // Match rebuild order. Only a new row wins a tie on time (higher log_id).
+        if (!$logExists && (!$latest || $data['created_at'] >= $latest['created_at'])) {
+            $latest = $data;
+        }
+        if (!$latest) throw new \RuntimeException('最新のいいね履歴を確認できませんでした。');
+        return $latest;
+    }
+
+    private static function latestEvent(array $data): ?array
+    {
+        $identity = array_intersect_key($data, array_flip(['blog_id','entry_id','object_type','object_id','visitor_hash']));
+        // Always expect one row, even with no events. The CMS otherwise returns
+        // an empty result for both a failed SELECT and a visitor without history.
+        $row = \DB::query([
+            'sql' => 'SELECT latest.* FROM (SELECT 1 AS seed) AS fallback LEFT JOIN (
+                SELECT log_action AS action, log_created_at AS created_at, log_user_id AS user_id,
+                    log_ip_hash AS ip_hash, log_user_agent_hash AS user_agent_hash
+                FROM `' . LikeRepository::table('df_like_log') . '`
+                WHERE log_blog_id = :blog_id AND log_entry_id = :entry_id
+                AND log_object_type = :object_type AND log_object_id = :object_id
+                AND log_visitor_hash = :visitor_hash
+                ORDER BY log_created_at DESC, log_id DESC LIMIT 1
+            ) AS latest ON 1 = 1',
+            'params' => $identity,
+        ], 'row');
+        if (!is_array($row) || !array_key_exists('action', $row)) {
+            throw new \RuntimeException('最新のいいね履歴を確認できませんでした。');
+        }
+        return $row['action'] === null ? null : $identity + $row;
+    }
+
+    private static function activeLikeDate(array $data): string
+    {
+        $row = \DB::query([
+            'sql' => 'SELECT MAX(like_created_at) AS created_at FROM `' . LikeRepository::table('df_like') . '`
                 WHERE like_blog_id = :blog_id AND like_entry_id = :entry_id
                 AND like_object_type = :object_type
                 AND like_object_id = :object_id
@@ -288,7 +344,11 @@ class LikeImportService
                 'object_id' => $data['object_id'],
                 'visitor_hash' => $data['visitor_hash'],
             ],
-        ]) > 0;
+        ], 'row');
+        if (!is_array($row) || !array_key_exists('created_at', $row)) {
+            throw new \RuntimeException('現在のいいねを確認できませんでした。');
+        }
+        return (string)$row['created_at'];
     }
 
     private static function insertImportLog(array $data): void
@@ -314,13 +374,13 @@ class LikeImportService
 
     private static function insertImportLike(array $data): bool
     {
-        $created = LikeRepository::insertCurrentLike(array_merge($data, [
+        $created = LikeRepository::insertCurrentLike($data + [
             'ip_hash' => '',
             'user_agent_hash' => '',
-        ]));
+        ]);
         // The repository returns false when another writer already inserted it.
         // Recheck the authorized scope before treating that race as a safe skip.
-        if (!$created && !self::activeLikeExists($data)) {
+        if (!$created && self::activeLikeDate($data) === '') {
             throw new \RuntimeException('現在いいねを作成できませんでした。');
         }
         return $created;

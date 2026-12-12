@@ -8,4 +8,5 @@ PHP_BIN="$PHP_BIN" tests/run-client-ip-tests.sh
 "$PHP_BIN" tests/admin-template-scope.php
 "$PHP_BIN" tests/category-placement.php
 "$PHP_BIN" tests/csv-import-regression.php
+"$PHP_BIN" tests/history-consistency.php
 "$NODE_BIN" tests/dynamic-buttons.js

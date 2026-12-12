@@ -21,7 +21,7 @@ class LikeAnalyticsRenderer
             LikeRepository::analyticsScope($blogId),
             $blogId
         );
-        $data = LikeRepository::adminData(10, $filters, 1, 20);
+        $data = LikeAnalyticsService::publicData($filters);
 
         return $this->assetTag()
             . '<section class="df-like-analytics">'

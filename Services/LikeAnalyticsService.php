@@ -6,15 +6,25 @@ use Acms\Modules\Get\Helpers\Entry\EntryHelper;
 
 class LikeAnalyticsService
 {
+    public static function publicData(array $filters): array
+    {
+        return self::analytics(10, $filters, 1, 20, true);
+    }
+
     public static function adminData(int $limit = 50, ?array $filters = null, int $historyPage = 1, int $historyPerPage = 50): array
+    {
+        return self::analytics($limit, $filters, $historyPage, $historyPerPage, false);
+    }
+
+    private static function analytics(int $limit, ?array $filters, int $historyPage, int $historyPerPage, bool $public): array
     {
         LikeRepository::ensureTables();
         $limit = max(1, min(200, $limit));
         $historyPerPage = max(1, min(200, $historyPerPage));
         $historyPage = max(1, $historyPage);
         $filters = $filters ?: LikeRepository::filtersFromInput('', '');
-        [$logWhere, $logParams] = self::logFilterWhere($filters, 'log');
-        [$likeWhere, $likeParams] = self::likeFilterWhere($filters, 'liked');
+        [$logWhere, $logParams] = self::logFilterWhere($filters, 'log', $public);
+        [$likeWhere, $likeParams] = self::likeFilterWhere($filters, 'liked', $public);
         $hasPeriod = $filters['start_date'] !== '' || $filters['end_date'] !== '';
 
         $summary = \DB::query([
@@ -36,7 +46,7 @@ class LikeAnalyticsService
             'params' => $logParams,
         ], 'row') ?: [];
 
-        $ranking = self::rankingRows($filters, $limit, $hasPeriod);
+        $ranking = self::rankingRows($filters, $limit, $hasPeriod, $public);
         [$historyWhere, $historyParams] = self::historyKeywordWhere($logWhere, $logParams, $filters);
         $historyTotal = (int)\DB::query([
             'sql' => 'SELECT COUNT(*) FROM `' . LikeRepository::table('df_like_log') . '` AS log
@@ -84,13 +94,13 @@ class LikeAnalyticsService
                 'likes_7d' => (int)($events['likes_7d'] ?? 0),
             ],
             'ranking' => array_map([self::class, 'normalizeRow'], $ranking),
-            'history' => self::historyRows($history, !empty($filters['admin_visitor_controls'])),
+            'history' => self::historyRows($history, !$public && !empty($filters['admin_visitor_controls'])),
             'history_total' => $historyTotal,
             'history_page' => $historyPage,
             'history_per_page' => $historyPerPage,
             'history_total_pages' => $historyTotalPages,
             'daily' => array_map([self::class, 'normalizeRow'], $daily),
-            'errors' => array_map([self::class, 'normalizeRow'], LikeErrorLogger::recent(20, $filters['blog_ids'] ?? [])),
+            'errors' => $public ? [] : array_map([self::class, 'normalizeRow'], LikeErrorLogger::recent(20, $filters['blog_ids'] ?? [])),
             'filters' => $filters,
         ];
     }
@@ -119,7 +129,7 @@ class LikeAnalyticsService
     {
         LikeRepository::ensureTables();
         $limit = max(1, min(50, $limit));
-        $rows = self::withEntryImages(array_map([self::class, 'normalizeRow'], self::rankingRows($filters, $limit, $periodMode)));
+        $rows = self::withEntryImages(array_map([self::class, 'normalizeRow'], self::rankingRows($filters, $limit, $periodMode, true)));
 
         return array_map(function ($row, $index) {
             $entryId = (int)($row['like_entry_id'] ?? 0);
@@ -156,21 +166,20 @@ class LikeAnalyticsService
         if ($where === '') {
             return 0;
         }
-        $count = (int)\DB::query([
-            'sql' => 'SELECT COUNT(*) FROM `' . LikeRepository::table('df_like_log') . '` AS log ' . $where,
-            'params' => $params,
-        ], 'one');
-        \DB::query([
+        $result = \DB::query([
             'sql' => 'DELETE log FROM `' . LikeRepository::table('df_like_log') . '` AS log ' . $where,
             'params' => $params,
         ], 'exec');
-        return $count;
+        if ($result === false) {
+            throw new \RuntimeException('いいね履歴を削除できませんでした。');
+        }
+        return (int)\DB::affected_rows();
     }
 
-    private static function rankingRows(array $filters, int $limit, bool $periodMode): array
+    private static function rankingRows(array $filters, int $limit, bool $periodMode, bool $public = false): array
     {
         if ($periodMode) {
-            [$where, $params] = self::logFilterWhere($filters, 'log');
+            [$where, $params] = self::logFilterWhere($filters, 'log', $public);
             [$where, $params] = self::rankingKeywordWhere($where, $params, $filters, 'log', 'entry', true);
             return \DB::query([
                 'sql' => 'SELECT log.log_blog_id AS like_blog_id, log.log_entry_id AS like_entry_id, log.log_object_type AS like_object_type, log.log_object_id AS like_object_id, entry.entry_id, entry.entry_title, entry.entry_primary_image,
@@ -186,7 +195,7 @@ class LikeAnalyticsService
             ], 'all') ?: [];
         }
 
-        [$where, $params] = self::likeFilterWhere($filters, 'liked');
+        [$where, $params] = self::likeFilterWhere($filters, 'liked', $public);
         [$where, $params] = self::rankingKeywordWhere($where, $params, $filters, 'liked', 'entry', false);
         return \DB::query([
             'sql' => 'SELECT liked.like_blog_id, liked.like_entry_id, liked.like_object_type, liked.like_object_id, entry.entry_id, entry.entry_title, entry.entry_primary_image, COUNT(*) AS count
@@ -307,10 +316,26 @@ class LikeAnalyticsService
         return [$alias . '.' . $column . ' IN (' . implode(',', $placeholders) . ')', $params];
     }
 
-    private static function logFilterWhere(array $filters, string $alias): array
+    private static function publicEntryCondition(string $prefix, array &$params): string
+    {
+        $now = date('Y-m-d H:i:s', function_exists('requestTime') ? requestTime() : time());
+        $params['visible_start'] = $params['visible_end'] = $now;
+        return 'EXISTS (SELECT 1 FROM `' . LikeRepository::table('entry') . '` AS visible
+            WHERE visible.entry_id = ' . $prefix . '_entry_id
+            AND visible.entry_blog_id = ' . $prefix . '_blog_id
+            AND visible.entry_status = \'open\' AND visible.entry_members_only <> \'on\'
+            AND visible.entry_start_datetime <= :visible_start AND visible.entry_end_datetime >= :visible_end
+            AND visible.entry_approval <> \'pre_approval\'
+            AND (visible.entry_current_rev_id > 0 OR visible.entry_reserve_rev_id = 0))';
+    }
+
+    private static function logFilterWhere(array $filters, string $alias, bool $public = false): array
     {
         $where = [];
         $params = [];
+        if ($public) {
+            $where[] = self::publicEntryCondition($alias . '.log', $params);
+        }
         if (!empty($filters['start_date'])) {
             $where[] = $alias . '.log_created_at >= :start_date';
             $params['start_date'] = $filters['start_date'] . ' 00:00:00';
@@ -327,10 +352,14 @@ class LikeAnalyticsService
         return [$where ? ' WHERE ' . implode(' AND ', $where) : '', $params];
     }
 
-    private static function likeFilterWhere(array $filters, string $alias): array
+    private static function likeFilterWhere(array $filters, string $alias, bool $public = false): array
     {
         [$blogWhere, $params] = self::blogFilterWhere($filters, $alias, 'like_blog_id');
-        return [$blogWhere ? ' WHERE ' . $blogWhere : '', $params];
+        $where = $blogWhere ? ' WHERE ' . $blogWhere : '';
+        if ($public) {
+            $where = self::appendWhere($where, self::publicEntryCondition($alias . '.like', $params));
+        }
+        return [$where, $params];
     }
 
     private static function historyKeywordWhere(string $where, array $params, array $filters): array
