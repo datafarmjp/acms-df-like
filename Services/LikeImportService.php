@@ -98,7 +98,7 @@ class LikeImportService
                 if (!$dryRun) {
                     LikeErrorLogger::log('import', $e->getMessage(), [
                         'line' => $line,
-                        'entry_id' => isset($row['entry_id']) ? (int)$row['entry_id'] : 0,
+                        'entry_id' => self::parseId(self::normalizeCell($row['entry_id'] ?? '')) ?? 0,
                         'action' => (string)($row['action'] ?? ''),
                     ]);
                 }
@@ -116,8 +116,8 @@ class LikeImportService
 
     private static function normalizeImportRow(array $row, int $line = 0, string $importedAt = '', bool $lockEntry = false): array
     {
-        $entryId = (int)self::normalizeCell($row['entry_id'] ?? '');
-        if ($entryId <= 0) {
+        $entryId = self::parseId(self::normalizeCell($row['entry_id'] ?? ''));
+        if (!$entryId) {
             throw new \RuntimeException('entry_id が不正です。');
         }
         $visitorKey = self::normalizeCell($row['visitor_key'] ?? '');
@@ -149,7 +149,7 @@ class LikeImportService
         }
         $blogId = (int)$entry['entry_blog_id'];
         $specifiedBlog = self::normalizeCell($row['blog_id'] ?? '');
-        if ($specifiedBlog !== '' && (!ctype_digit($specifiedBlog) || (int)$specifiedBlog !== $blogId)) {
+        if ($specifiedBlog !== '' && self::parseId($specifiedBlog) !== $blogId) {
             throw new \RuntimeException('blog_id が記事の所属ブログと一致しません。');
         }
         if (!self::canImportBlog($blogId)) {
@@ -174,7 +174,11 @@ class LikeImportService
         if (mb_strlen($objectId) > 64) {
             throw new \RuntimeException('object_id は64文字以内で指定してください。');
         }
-        $userId = self::normalizeCell($row['user_id'] ?? '');
+        $userIdRaw = self::normalizeCell($row['user_id'] ?? '');
+        $userId = $userIdRaw === '' ? 0 : self::parseId($userIdRaw);
+        if ($userId === null) {
+            throw new \RuntimeException('user_id が不正です。');
+        }
 
         return [
             'blog_id' => $blogId,
@@ -182,12 +186,23 @@ class LikeImportService
             'object_type' => $objectType,
             'object_id' => $objectId,
             'action' => $action,
-            'user_id' => $userId !== '' ? (int)$userId : 0,
+            'user_id' => $userId,
             'visitor_hash' => hash('sha256', $visitorKey),
             'referer' => self::normalizeCell($row['referer'] ?? ''),
             'created_at' => $createdAt,
             'created_at_supplied' => $createdAtRaw !== '',
         ];
+    }
+
+    /** Accept zero-padded decimal IDs within the INT UNSIGNED storage range. */
+    private static function parseId(string $value): ?int
+    {
+        if (!ctype_digit($value)) {
+            return null;
+        }
+        $decimal = ltrim($value, '0') ?: '0';
+        $id = (int)$decimal;
+        return $id <= 4294967295 && (string)$id === $decimal ? $id : null;
     }
 
     private static function normalizeDateTime(string $value): string

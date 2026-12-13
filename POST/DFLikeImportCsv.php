@@ -39,6 +39,10 @@ class DFLikeImportCsv extends ACMS_POST
         if (!$handle) {
             throw new \RuntimeException('CSVファイルを開けませんでした。');
         }
+        // A BOM before the opening quote stops fgetcsv from unquoting the first header.
+        if (fread($handle, 3) !== "\xEF\xBB\xBF") {
+            rewind($handle);
+        }
         $headers = fgetcsv($handle, 0, ',', '"', '\\');
         if (!is_array($headers)) {
             fclose($handle);

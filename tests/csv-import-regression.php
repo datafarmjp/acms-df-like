@@ -98,7 +98,10 @@ namespace {
             throw new \RuntimeException('Unexpected SQL: ' . $sql);
         }
     }
+    class ACMS_POST {}
+    require dirname(__DIR__) . '/POST/DFLikeImportCsv.php';
     require dirname(__DIR__) . '/Services/LikeImportService.php';
+    use Acms\Plugins\DF_Like\POST\DFLikeImportCsv;
     use Acms\Plugins\DF_Like\Services\LikeImportService as Import;
     use Acms\Plugins\DF_Like\Services\LikeErrorLogger as Logger;
     $checks = 0;
@@ -119,7 +122,21 @@ namespace {
     $result = Import::importRows([2 => $base], true);
     check($result['imported_logs'] === 1 && $result['imported_likes'] === 1 && [state(), count(Logger::$events), DB::$begins] === $before, 'valid dry run makes no writes or transactions');
     failedWithoutChanges(['entry_id' => '999'], 'nonexistent entry is rejected', true);
+    foreach (['11x', '11.7', '1.1e1'] as $badId) {
+        failedWithoutChanges(['entry_id' => $badId], 'preview rejects malformed entry ID ' . $badId, true);
+    }
+    $readRows = new ReflectionMethod(DFLikeImportCsv::class, 'csvRows');
+    foreach (['', "\xEF\xBB\xBF"] as $bom) {
+        $csv = $bom . "\"entry_id\",\"user_id\"\r\n\"0011\",\"000\"\r\n";
+        $rows = $readRows->invoke(new DFLikeImportCsv(), 'data://text/plain;base64,' . base64_encode($csv));
+        check(Import::importRows($rows, true)['imported_likes'] === 1, 'quoted CSV header, zero padding and anonymous visitor with BOM bytes=' . strlen($bom));
+    }
     check(count(Logger::$events) === 0, 'invalid dry run writes no diagnostics');
+    failedWithoutChanges(['entry_id' => '11test'], 'malformed entry ID cannot create a like for entry 11');
+    check(end(Logger::$events)[2]['entry_id'] === 0, 'invalid entry ID is not attributed to another entry in diagnostics');
+    foreach (['6test', '-1', '4294967296'] as $badId) {
+        failedWithoutChanges($base + ['user_id' => $badId], 'malformed user ID cannot assign history to a different user ' . $badId);
+    }
     failedWithoutChanges(['entry_id' => '22'], 'foreign blog requires authorization even when blog_id is omitted');
     failedWithoutChanges(['entry_id' => '22', 'blog_id' => '1'], 'forged current blog cannot authorize a foreign entry');
     failedWithoutChanges($base + ['blog_id' => '2'], 'explicit mismatched blog is rejected');
