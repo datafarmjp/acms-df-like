@@ -131,3 +131,28 @@ testCheck(array_column($legacyPreview['rows'], 'entry_id') === [1,2] && $legacyP
 $applied = LikeVisitorUndo::execute(1, $oldVisitor, $start, $end, $legacyPreview['token'], [1,2]);
 testCheck($applied === ['removed_likes' => 1, 'removed_logs' => 3] && LikeRepository::liked('entry', '2', $oldVisitor)
     && !LikeRepository::liked('entry','1',$oldVisitor), 'legacy and current events share one timeline and preserve later re-likes');
+
+// Only change column definitions in our own disposable database.
+if ($ownsDatabase) {
+    // The valid preview above deliberately left article 4 untouched.
+    $confirmed = $preview();
+    $current = $testPdo->query("SELECT COLLATION_NAME FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'acms_df_like' AND COLUMN_NAME = 'like_object_id'")->fetchColumn();
+    $different = $current === 'utf8mb4_unicode_ci' ? 'utf8mb4_general_ci' : 'utf8mb4_unicode_ci';
+    $testPdo->exec("ALTER TABLE acms_df_like_log MODIFY log_object_id VARCHAR(64)
+        CHARACTER SET utf8mb4 COLLATE $different NOT NULL DEFAULT ''");
+    foreach (['preview' => $preview, 'execute' => static function () use ($apply, $confirmed) {
+        return $apply($confirmed['token'], [4]);
+    }] as $operation => $call) {
+        try {
+            $call();
+            throw new RuntimeException("Unexpected success on mixed collations ($operation)");
+        } catch (RuntimeException $e) {
+            testCheck(str_starts_with($e->getMessage(), '取り消しを中止しました。いいねと履歴の照合順序'),
+                "$operation stops before joining incompatible keys");
+        }
+    }
+    testCheck(LikeRepository::liked('entry', '4', $visitor)
+        && (int)$testPdo->query("SELECT COUNT(*) FROM acms_df_like_log WHERE log_entry_id = 4 AND log_visitor_hash = '$visitor'")->fetchColumn() === 1,
+        'mixed collations leave both the current like and history intact');
+}

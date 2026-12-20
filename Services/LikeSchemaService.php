@@ -4,6 +4,9 @@ namespace Acms\Plugins\DF_Like\Services;
 
 class LikeSchemaService
 {
+    // Keep fresh tables portable when a MySQL 8 backup is restored on an older server.
+    private const TABLE_OPTIONS = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+
     public static function isReady(): bool
     {
         $tables = self::tables();
@@ -71,7 +74,7 @@ class LikeSchemaService
                 UNIQUE KEY `df_like_target_visitor` (`like_object_type`, `like_object_id`, `like_visitor_hash`),
                 KEY `df_like_entry` (`like_blog_id`, `like_entry_id`),
                 KEY `df_like_created` (`like_created_at`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            ) " . self::TABLE_OPTIONS,
             "CREATE TABLE IF NOT EXISTS `{$tables['logs']}` (
                 `log_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
                 `log_blog_id` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -90,7 +93,7 @@ class LikeSchemaService
                 KEY `df_like_log_visitor_window` (`log_blog_id`, `log_visitor_hash`, `log_action`, `log_created_at`),
                 KEY `df_like_log_entry` (`log_blog_id`, `log_entry_id`),
                 KEY `df_like_log_action` (`log_action`, `log_created_at`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            ) " . self::TABLE_OPTIONS,
             "CREATE TABLE IF NOT EXISTS `{$tables['visitors']}` (
                 `blog_id` INT UNSIGNED NOT NULL,
                 `visitor_hash` CHAR(64) NOT NULL,
@@ -101,7 +104,7 @@ class LikeSchemaService
                 `reset_log_id` INT UNSIGNED NOT NULL DEFAULT 0,
                 PRIMARY KEY (`blog_id`, `visitor_hash`),
                 KEY `df_like_active_blocks` (`blog_id`, `kind`, `blocked_until`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            ) " . self::TABLE_OPTIONS,
             "CREATE TABLE IF NOT EXISTS `{$tables['events']}` (
                 `event_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
                 `blog_id` INT UNSIGNED NOT NULL,
@@ -113,15 +116,29 @@ class LikeSchemaService
                 PRIMARY KEY (`event_id`),
                 KEY `df_like_moderation_history` (`blog_id`, `event_id`),
                 KEY `df_like_visitor_history` (`blog_id`, `visitor_hash`, `event_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+            ) " . self::TABLE_OPTIONS,
             "CREATE TABLE IF NOT EXISTS `{$tables['settings']}` (
                 `blog_id` INT UNSIGNED NOT NULL,
                 `window_minutes` SMALLINT UNSIGNED NOT NULL,
                 `article_limit` SMALLINT UNSIGNED NOT NULL,
                 `block_minutes` SMALLINT UNSIGNED NOT NULL,
                 PRIMARY KEY (`blog_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-            "CREATE TABLE IF NOT EXISTS `{$tables['errors']}` (
+            ) " . self::TABLE_OPTIONS,
+        ];
+
+        foreach ($queries as $sql) {
+            \DB::query(['sql' => $sql, 'params' => []], 'exec');
+        }
+
+        self::ensureErrorTable();
+        self::repair();
+    }
+
+    public static function ensureErrorTable(): void
+    {
+        $table = self::tables()['errors'];
+        \DB::query([
+            'sql' => "CREATE TABLE IF NOT EXISTS `{$table}` (
                 `error_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
                 `error_type` VARCHAR(32) NOT NULL DEFAULT '',
                 `error_blog_id` INT UNSIGNED NOT NULL DEFAULT 0,
@@ -133,14 +150,9 @@ class LikeSchemaService
                 KEY `df_like_error_created` (`error_created_at`),
                 KEY `df_like_error_type` (`error_type`, `error_created_at`),
                 KEY `df_like_error_entry` (`error_blog_id`, `error_entry_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        ];
-
-        foreach ($queries as $sql) {
-            \DB::query(['sql' => $sql, 'params' => []], 'exec');
-        }
-
-        self::repair();
+            ) " . self::TABLE_OPTIONS,
+            'params' => [],
+        ], 'exec');
     }
 
     public static function repair(): void

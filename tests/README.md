@@ -1,5 +1,17 @@
 # いいね登録の回帰テスト
 
+## テーブル作成と移行
+
+`tests/run-unit-tests.sh` は新規作成・エラー記録・補修時のSQLを確認します。旧照合順序を認識する MySQL 8 または MariaDB で次のテストも実行します。
+
+```sh
+ddev exec env DF_PLUGIN_TEST_DDEV=1 php web/extension/plugins/DF_Like/tests/like-collation-integration.php
+```
+
+テスト専用DBに独立した6表を作成します。複合キー・履歴との衝突、混在、接続先の不一致、変換後の行・列・索引、再実行時に変更がないことを確認します。
+
+`visitor-undo-integration.php` は専用DBで履歴の対象ID列だけ照合順序を変更し、取り消しのプレビューと実行が両方とも停止して元のデータが残ることも検証します。
+
 ## 訪問者管理と期間指定の取り消し（0.9.0）
 
 DDEVプロジェクトルートで実行します。各テストは分離DBを使います。

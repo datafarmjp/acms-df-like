@@ -93,6 +93,8 @@ fi
 
 git diff --check
 
+"$PHP_BIN" tests/LikeSchemaServiceTest.php
+
 for file in assets/*.js; do
   node --check "$file"
 done

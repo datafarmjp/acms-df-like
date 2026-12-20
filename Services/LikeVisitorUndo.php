@@ -70,6 +70,7 @@ class LikeVisitorUndo
         $logs = LikeRepository::table('df_like_log');
         $current = LikeRepository::table('df_like');
         $articles = LikeRepository::table('entry');
+        self::checkJoinKeys($current, $logs);
         // Read the history on both sides of the period only for affected targets.
         // Timestamp ties use log_id, the same ordering as the existing rebuild.
         $history = \DB::query([
@@ -139,6 +140,27 @@ class LikeVisitorUndo
             'entries' => $entries,
             'token' => hash('sha256', serialize([$blogId, $visitorHash, $start, $end, $entries])),
         ];
+    }
+
+    // A partial restore can leave one legacy table and one newly created table.
+    // Never force a different equality rule when identifying rows for deletion.
+    private static function checkJoinKeys(string $current, string $logs): void
+    {
+        $rows = \DB::query([
+            'sql' => "SELECT COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND (
+                    (TABLE_NAME = :likes AND COLUMN_NAME IN ('like_object_type','like_object_id','like_visitor_hash'))
+                    OR (TABLE_NAME = :logs AND COLUMN_NAME IN ('log_object_type','log_object_id','log_visitor_hash'))
+                )",
+            'params' => ['likes' => $current, 'logs' => $logs],
+        ], 'all');
+        $keys = is_array($rows) ? array_column($rows, 'COLLATION_NAME', 'COLUMN_NAME') : [];
+        foreach (['object_type', 'object_id', 'visitor_hash'] as $field) {
+            if (!isset($keys['like_' . $field], $keys['log_' . $field])
+                || $keys['like_' . $field] !== $keys['log_' . $field]) {
+                throw new \RuntimeException('取り消しを中止しました。いいねと履歴の照合順序が一致するか、docs/database-migration.md の手順で確認してください。');
+            }
+        }
     }
 
     /** A sequence of likes (imports can contain duplicates) and its eventual unlike. */

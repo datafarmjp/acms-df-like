@@ -79,23 +79,7 @@ class LikeErrorLogger
         if (self::$tableReady) {
             return;
         }
-        $table = LikeRepository::table('df_like_error_log');
-        \DB::query([
-            'sql' => "CREATE TABLE IF NOT EXISTS `{$table}` (
-                `error_id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-                `error_type` VARCHAR(32) NOT NULL DEFAULT '',
-                `error_blog_id` INT UNSIGNED NOT NULL DEFAULT 0,
-                `error_entry_id` INT UNSIGNED NOT NULL DEFAULT 0,
-                `error_message` VARCHAR(255) NOT NULL DEFAULT '',
-                `error_context` MEDIUMTEXT,
-                `error_created_at` DATETIME NOT NULL,
-                PRIMARY KEY (`error_id`),
-                KEY `df_like_error_created` (`error_created_at`),
-                KEY `df_like_error_type` (`error_type`, `error_created_at`),
-                KEY `df_like_error_entry` (`error_blog_id`, `error_entry_id`)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-            'params' => [],
-        ], 'exec');
+        LikeSchemaService::ensureErrorTable();
         self::$tableReady = true;
     }
 
